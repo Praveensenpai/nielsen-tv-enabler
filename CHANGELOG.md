@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.13] - 2026-11-29
+
+Fixed TCL/Android 14 background restrictions, broken VPN/listener detection, subnet scanning over Tailscale, and added 12-hour Nielsen VPN pulsing with continuous Tailscale coexistence!
+
+### 🌟 Key Highlights
+- **🔐 TCL Guard & Background App-Ops Fix**: Now grants `AUTO_START`, `ASSOC_START`, `GET_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`, and `ACCESS_RESTRICTED_SETTINGS` (package + `--uid`), and adds Nielsen to Android's `deviceidle` Doze whitelist so `TclAppBootManagerImpl` no longer kills `NxtLogService`, `Clsdk`, or `ConService`.
+- **🔔 Preserved Notification Listener Binding**: Preserves existing `enabled_notification_listeners`, verifies `Clsdk` in `Live notification listeners`, and triggers a rate-limited `disallow_listener`/`allow_listener` rebind if unbound.
+- **🌐 Tailscale Coexistence & 12-Hour Nielsen VPN Pulse**: Keeps `com.tailscale.ipn` connected on `tun` continuously outside Nielsen's scheduled windows. Uses a persisted timestamp (`vpn_last_sync`) to run Nielsen's VPN (`ConService`) and sync once every `vpn_interval_hours` (default `12h`) for `vpn_active_window_secs` (default `45s`), then immediately restores Tailscale. Also clears `always_on_vpn_app` so neither VPN locks the other out at boot.
+- **📱 Android 14 Tunnel & VPN State Detection**: Replaced blocked `ip -o link show` (`Permission denied` on Android 14 shell) with `/proc/net/dev` (`tun*`) inspection paired with `dumpsys vpn_management` `Active vpn type != -1` package parsing.
+- **🧭 Safe Accessibility & LAN Subnet Discovery**: Preserves third-party accessibility services during forced rebind toggles, sanitizes stray `:` entries in `service_component`, and prioritizes local RFC1918 LAN interfaces over Tailscale CGNAT (`100.64.0.0/10`) when auto-scanning `/24` subnets.
+
+### 📦 Multi-Architecture Binaries
+- **x86_64 Linux**: `nielsen-tv-enabler-x86_64-unknown-linux-gnu.tar.gz`
+- **aarch64 / ARM64 Linux**: `nielsen-tv-enabler-aarch64-unknown-linux-gnu.tar.gz`
+
+### ⚡ Quick 1-Click Install
+```bash
+curl -fsSL https://raw.githubusercontent.com/Praveensenpai/nielsen-tv-enabler/main/install.sh | bash
+```
+
+---
+
 ## [v0.1.12] - 2026-10-06
 
 Fixed 'Who is watching?' dialogs silently going unanswered!
