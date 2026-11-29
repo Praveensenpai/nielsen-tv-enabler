@@ -31,7 +31,7 @@ On many Android TVs, accessibility services (like Nielsen's `com.nlsn.confluence
 | Feature | Description |
 |---|---|
 | **🤖 Survey Auto-Dismissal** | Scans for *"Who is watching?"* dialogs, calculates checkbox coordinates, picks a member, pauses with humanized reaction delay (500ms–1,200ms), clicks OK, and dismisses the overlay. |
-| **🛡️ VPN Access Auto-Approval** | Grants `ACTIVATE_VPN` app-op permission and automatically approves Android system VPN connection request dialogs (`com.android.vpndialogs`). |
+| **🛡️ VPN & Tailscale Coexistence** | Grants TCL/Android TV background app-ops (`AUTO_START`, `ASSOC_START`, `GET_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`), binds Notification Listener (`Clsdk`), pulses Nielsen VPN only once every 12 hours, and keeps Tailscale connected continuously in between. |
 | **🔄 Organic Daily Sync** | Triggers Nielsen background data upload once per day (10s post-enable delay) with organic ±30 min timing variance. |
 | **🔍 Subnet Auto-Scanning** | Scans all 254 hosts on your local subnet in parallel over port `5555` to automatically find your TV's IP. |
 | **⚡ Fast IP Caching** | Caches the last verified working IP for instant reconnects without redundant subnet sweeps. |
@@ -161,8 +161,17 @@ subnet_cidr = ""
 # Automatically answer 'Who is watching?' survey dialogs
 auto_handle_who_is_watching = true
 
-# Automatically grant all background permissions and configure always-on VPN
+# Automatically grant background permissions and manage periodic VPN sync windows
 auto_allow_vpn = true
+
+# Minimum interval in hours between Nielsen VPN sync pulses (default: 12)
+vpn_interval_hours = 12
+
+# Duration in seconds to hold Nielsen VPN active during each periodic pulse (default: 45)
+vpn_active_window_secs = 45
+
+# Tailscale package kept connected outside Nielsen VPN windows (set to "" to disable)
+tailscale_package = "com.tailscale.ipn"
 
 # Automatically trigger background data sync once a day
 daily_sync = true

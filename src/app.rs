@@ -143,15 +143,16 @@ fn run_once_mode(adb: &AdbClient, cfg: &mut Config, config_path: &Path) -> Resul
         .split_once('/')
         .map_or(vpn::DEFAULT_NIELSEN_PACKAGE, |(pkg, _)| pkg);
 
+    let mut synced_during_pulse = false;
     if cfg.auto_allow_vpn {
-        let _ = vpn::ensure_vpn_enabled(adb, &target, package);
+        synced_during_pulse = run_once_vpn_step(adb, &target, &component, (package, cfg));
     }
 
     if cfg.auto_handle_who_is_watching && prompt::handle_who_is_watching(adb, &target)? {
         info!("Auto-dismissed 'Who is watching?' dialog.");
     }
 
-    if cfg.daily_sync {
+    if cfg.daily_sync && !synced_during_pulse {
         info!(
             "Waiting {}s before running initial data sync...",
             cfg.sync_delay_secs
@@ -162,12 +163,70 @@ fn run_once_mode(adb: &AdbClient, cfg: &mut Config, config_path: &Path) -> Resul
     Ok(())
 }
 
-/// Grants all background permissions and always-on VPN via ADB, and handles any active VPN dialog.
+fn run_once_vpn_step(
+    adb: &AdbClient,
+    target: &str,
+    component: &str,
+    nielsen_ctx: (&str, &Config),
+) -> bool {
+    let (package, cfg) = nielsen_ctx;
+    let _ = vpn::ensure_nielsen_background_health(adb, target, package);
+
+    let ts_pkg = cfg.tailscale_pkg();
+    let has_tailscale = ts_pkg.is_some_and(|pkg| vpn::is_package_installed(adb, target, pkg));
+    if !has_tailscale {
+        let _ = vpn::ensure_vpn_enabled(adb, target, package);
+        return false;
+    }
+
+    let mut tracker = vpn::VpnCycleTracker::new(cfg.vpn_interval_hours, cfg.vpn_active_window_secs);
+    if tracker.is_due() {
+        tracker.mark_attempt();
+        let opts = vpn::VpnPulseOptions {
+            nielsen_package: package,
+            nielsen_component: component,
+            tailscale_package: ts_pkg,
+            active_window: tracker.active_window(),
+            trigger_sync: cfg.daily_sync,
+        };
+        if vpn::run_nielsen_vpn_pulse(adb, target, &opts).unwrap_or(false) {
+            tracker.mark_completed();
+        }
+        return cfg.daily_sync;
+    }
+    let _ = vpn::ensure_tailscale_connected(adb, target, package, ts_pkg);
+    false
+}
+
+/// Runs a 12-hour-aware Nielsen VPN sync pulse (restoring Tailscale afterwards when installed).
 fn run_vpn_mode(adb: &AdbClient, cfg: &mut Config, config_path: &Path) -> Result<()> {
     let (target, component) = resolve_target_device(adb, cfg, config_path)?;
     let package = component
         .split_once('/')
         .map_or(vpn::DEFAULT_NIELSEN_PACKAGE, |(pkg, _)| pkg);
+
+    let ts_pkg = cfg.tailscale_pkg();
+    let has_tailscale = ts_pkg.is_some_and(|pkg| vpn::is_package_installed(adb, &target, pkg));
+
+    if has_tailscale {
+        let mut tracker =
+            vpn::VpnCycleTracker::new(cfg.vpn_interval_hours, cfg.vpn_active_window_secs);
+        tracker.mark_attempt();
+        let opts = vpn::VpnPulseOptions {
+            nielsen_package: package,
+            nielsen_component: &component,
+            tailscale_package: ts_pkg,
+            active_window: tracker.active_window(),
+            trigger_sync: true,
+        };
+        if vpn::run_nielsen_vpn_pulse(adb, &target, &opts)? {
+            tracker.mark_completed();
+            info!("Completed Nielsen VPN pulse for {package} and restored Tailscale.");
+        } else {
+            info!("Attempted Nielsen VPN pulse for {package} and ensured Tailscale restored.");
+        }
+        return Ok(());
+    }
 
     let changed = vpn::ensure_vpn_enabled(adb, &target, package)?;
     if changed {

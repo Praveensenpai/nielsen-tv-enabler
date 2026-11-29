@@ -177,6 +177,25 @@ fn force_rebind_toggle(
     Ok(())
 }
 
+/// Writes the enabled accessibility services list and ensures the global switch is active.
+fn write_accessibility_settings(
+    device: &impl DeviceCommander,
+    device_target: &str,
+    services: &[String],
+    global_enabled: bool,
+) -> Result<()> {
+    let joined = services.join(":");
+    device.run_shell(
+        device_target,
+        &format!("settings put secure enabled_accessibility_services \"{joined}\""),
+    )?;
+    if !global_enabled {
+        info!("Enabling global accessibility switch (accessibility_enabled=1)...");
+        device.run_shell(device_target, "settings put secure accessibility_enabled 1")?;
+    }
+    Ok(())
+}
+
 /// Ensures that the Nielsen accessibility service is enabled and bound while preserving other services.
 ///
 /// # Errors
@@ -186,24 +205,25 @@ pub fn ensure_accessibility_enabled(
     device_target: &str,
     nielsen_component: &str,
 ) -> Result<bool> {
+    let nielsen_primary = nielsen_component
+        .split(':')
+        .find(|s| !s.trim().is_empty())
+        .map_or(nielsen_component, str::trim);
     let current_services = get_enabled_services(device, device_target)?;
     let global_enabled = is_global_accessibility_enabled(device, device_target)?;
     let dumpsys = device
         .run_shell(device_target, "dumpsys accessibility")
         .unwrap_or_default();
-    let service_bound = parse_is_service_bound(&dumpsys, nielsen_component);
-    let service_binding = parse_is_service_binding(&dumpsys, nielsen_component);
+    let service_bound = parse_is_service_bound(&dumpsys, nielsen_primary);
+    let service_binding = parse_is_service_binding(&dumpsys, nielsen_primary);
 
     let already_present = current_services
         .iter()
-        .any(|s| is_nielsen_match(s, nielsen_component));
+        .any(|s| is_nielsen_match(s, nielsen_primary));
 
-    // Service is up (bound or in the middle of binding). Never rewrite
-    // `enabled_accessibility_services` here: doing so cancels Android's in-flight
-    // binding attempt, which is what kept the service permanently unbound.
     if already_present && (service_bound || service_binding) {
         debug!(
-            "Nielsen accessibility service is {} ({nielsen_component})",
+            "Nielsen accessibility service is {} ({nielsen_primary})",
             if service_bound { "bound" } else { "binding" }
         );
         if !global_enabled {
@@ -213,28 +233,32 @@ pub fn ensure_accessibility_enabled(
         return Ok(false);
     }
 
-    // Service is not listed at all: add it once, no toggle dance.
     if !already_present {
         let mut new_services = current_services;
-        new_services.push(nielsen_component.to_string());
-        let new_services_str = new_services.join(":");
+        new_services.push(nielsen_primary.to_string());
         info!(
-            "Enabling Nielsen accessibility service (setting enabled_accessibility_services='{new_services_str}')..."
+            "Enabling Nielsen accessibility service (setting enabled_accessibility_services='{}')...",
+            new_services.join(":")
         );
-        device.run_shell(
-            device_target,
-            &format!("settings put secure enabled_accessibility_services \"{new_services_str}\""),
-        )?;
-        if !global_enabled {
-            info!("Enabling global accessibility switch (accessibility_enabled=1)...");
-            device.run_shell(device_target, "settings put secure accessibility_enabled 1")?;
-        }
-        return verify_enabled_state(device, device_target, nielsen_component);
+        write_accessibility_settings(device, device_target, &new_services, global_enabled)?;
+        return verify_enabled_state(device, device_target, nielsen_primary);
     }
 
-    // Service is listed but not bound/binding. Rate-limit the whole remediation to
-    // one attempt per backoff window so we never flood the device or wedge the
-    // accessibility framework (which breaks `uiautomator` and prompt detection).
+    rebind_preserving_other_services(
+        device,
+        device_target,
+        &current_services,
+        (nielsen_primary, global_enabled),
+    )
+}
+
+fn rebind_preserving_other_services(
+    device: &impl DeviceCommander,
+    device_target: &str,
+    current_services: &[String],
+    nielsen_ctx: (&str, bool),
+) -> Result<bool> {
+    let (nielsen_primary, global_enabled) = nielsen_ctx;
     if !rebind_backoff_elapsed() {
         debug!(
             "Nielsen service listed but unbound; within re-bind backoff window, skipping remediation."
@@ -242,17 +266,16 @@ pub fn ensure_accessibility_enabled(
         return Ok(false);
     }
 
-    force_rebind_toggle(device, device_target, &[], nielsen_component)?;
-    device.run_shell(
-        device_target,
-        &format!("settings put secure enabled_accessibility_services \"{nielsen_component}\""),
-    )?;
-    if !global_enabled {
-        info!("Enabling global accessibility switch (accessibility_enabled=1)...");
-        device.run_shell(device_target, "settings put secure accessibility_enabled 1")?;
-    }
-
-    verify_enabled_state(device, device_target, nielsen_component)
+    let other_services: Vec<String> = current_services
+        .iter()
+        .filter(|s| !is_nielsen_match(s, nielsen_primary))
+        .cloned()
+        .collect();
+    force_rebind_toggle(device, device_target, &other_services, nielsen_primary)?;
+    let mut restored = other_services;
+    restored.push(nielsen_primary.to_string());
+    write_accessibility_settings(device, device_target, &restored, global_enabled)?;
+    verify_enabled_state(device, device_target, nielsen_primary)
 }
 
 /// Verifies that the accessibility service is properly enabled and active.
@@ -278,188 +301,4 @@ fn verify_enabled_state(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashMap;
-    use std::sync::RwLock;
-
-    struct FakeDevice {
-        responses: RwLock<HashMap<String, String>>,
-    }
-
-    impl FakeDevice {
-        fn new() -> Self {
-            Self {
-                responses: RwLock::new(HashMap::new()),
-            }
-        }
-
-        fn set_response(&self, cmd: &str, resp: &str) {
-            let mut map = self
-                .responses
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            map.insert(cmd.to_string(), resp.to_string());
-        }
-    }
-
-    impl DeviceCommander for FakeDevice {
-        fn run_shell(&self, _target: &str, command: &str) -> Result<String> {
-            let map = self
-                .responses
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Ok(map.get(command).cloned().unwrap_or_default())
-        }
-    }
-
-    #[test]
-    fn test_get_enabled_services_empty() -> Result<()> {
-        let fake = FakeDevice::new();
-        fake.set_response("settings get secure enabled_accessibility_services", "null");
-        let services = get_enabled_services(&fake, "target")?;
-        assert!(services.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn test_get_enabled_services_parsed() -> Result<()> {
-        let fake = FakeDevice::new();
-        fake.set_response(
-            "settings get secure enabled_accessibility_services",
-            "com.google/TalkBack:com.nlsn.tv/.AccService",
-        );
-        let services = get_enabled_services(&fake, "target")?;
-        assert_eq!(services.len(), 2);
-        assert_eq!(services[0], "com.google/TalkBack");
-        assert_eq!(services[1], "com.nlsn.tv/.AccService");
-        Ok(())
-    }
-
-    #[test]
-    fn test_global_accessibility_enabled() -> Result<()> {
-        let fake = FakeDevice::new();
-        fake.set_response("settings get secure accessibility_enabled", "1\n");
-        assert!(is_global_accessibility_enabled(&fake, "target")?);
-
-        fake.set_response("settings get secure accessibility_enabled", "0\n");
-        assert!(!is_global_accessibility_enabled(&fake, "target")?);
-        Ok(())
-    }
-
-    #[test]
-    fn test_parse_is_service_bound_empty() {
-        let dump = "User state[\n     Bound services:{}\n     Enabled services:{{com.nlsn/svc}}\n]";
-        assert!(!parse_is_service_bound(dump, "com.nlsn/svc"));
-    }
-
-    #[test]
-    fn test_parse_is_service_bound_confluence() {
-        let dump = "User state[\n     Bound services:{Service[label=ConfluenceTV, feedbackType[FEEDBACK_GENERIC]]}\n]";
-        assert!(parse_is_service_bound(
-            dump,
-            "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService"
-        ));
-    }
-
-    #[test]
-    fn test_parse_is_service_bound_exact_component() {
-        let dump = "User state[\n     Bound services:{com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService}\n]";
-        assert!(parse_is_service_bound(
-            dump,
-            "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService"
-        ));
-    }
-
-    #[test]
-    fn test_parse_is_service_bound_other_service() {
-        let dump = "User state[\n     Bound services:{Service[label=TalkBack]}\n]";
-        assert!(!parse_is_service_bound(
-            dump,
-            "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService"
-        ));
-    }
-
-    #[test]
-    fn test_is_nielsen_match() {
-        assert!(is_nielsen_match(
-            "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService",
-            "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService"
-        ));
-        assert!(is_nielsen_match(
-            "com.nlsn.confluencetv/nlsn.service",
-            "com.nielsen.app/service"
-        ));
-        assert!(!is_nielsen_match(
-            "com.google.android.marvin.talkback/.TalkBackService",
-            "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService"
-        ));
-    }
-
-    const COMP: &str = "com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService";
-
-    /// Serializes tests that mutate the process-wide re-bind backoff timestamp.
-    static REBIND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    #[test]
-    fn test_ensure_accessibility_rebinds_when_unbound() -> Result<()> {
-        let _guard = REBIND_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        reset_rebind_backoff();
-        let fake = FakeDevice::new();
-        fake.set_response("settings get secure enabled_accessibility_services", COMP);
-        fake.set_response("settings get secure accessibility_enabled", "1\n");
-        fake.set_response("dumpsys accessibility", "Bound services:{}\n");
-        assert!(ensure_accessibility_enabled(&fake, "target", COMP)?);
-        Ok(())
-    }
-
-    #[test]
-    fn test_ensure_accessibility_respects_rebind_backoff() -> Result<()> {
-        let _guard = REBIND_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        reset_rebind_backoff();
-        let fake = FakeDevice::new();
-        fake.set_response("settings get secure enabled_accessibility_services", COMP);
-        fake.set_response("settings get secure accessibility_enabled", "1\n");
-        fake.set_response("dumpsys accessibility", "Bound services:{}\n");
-        // First pass performs the toggle and records the timestamp.
-        assert!(ensure_accessibility_enabled(&fake, "target", COMP)?);
-        // Second pass, immediately after, must be skipped by the backoff window.
-        assert!(!ensure_accessibility_enabled(&fake, "target", COMP)?);
-        Ok(())
-    }
-
-    #[test]
-    fn test_parse_is_service_binding() {
-        let dump = "Bound services:{}\n     Binding services:{{com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService}}";
-        assert!(parse_is_service_binding(dump, COMP));
-        assert!(!parse_is_service_bound(dump, COMP));
-    }
-
-    #[test]
-    fn test_ensure_accessibility_waits_when_binding() -> Result<()> {
-        let fake = FakeDevice::new();
-        fake.set_response("settings get secure enabled_accessibility_services", COMP);
-        fake.set_response("settings get secure accessibility_enabled", "1\n");
-        let dump = "Bound services:{}\n Binding services:{{com.nlsn.confluencetv/nielsen.imi.acsdk.services.NxtLogService}}";
-        fake.set_response("dumpsys accessibility", dump);
-        assert!(!ensure_accessibility_enabled(&fake, "target", COMP)?);
-        Ok(())
-    }
-
-    #[test]
-    fn test_ensure_accessibility_skips_when_bound() -> Result<()> {
-        let fake = FakeDevice::new();
-        fake.set_response("settings get secure enabled_accessibility_services", COMP);
-        fake.set_response("settings get secure accessibility_enabled", "1\n");
-        fake.set_response(
-            "dumpsys accessibility",
-            "Bound services:{Service[label=ConfluenceTV]}",
-        );
-        assert!(!ensure_accessibility_enabled(&fake, "target", COMP)?);
-        Ok(())
-    }
-}
+mod tests;

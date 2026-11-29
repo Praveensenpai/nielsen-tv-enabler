@@ -62,6 +62,19 @@ pub struct Config {
     /// Organic random jitter window in minutes (±mins) applied to daily sync cycles.
     #[serde(default = "default_sync_jitter")]
     pub sync_jitter_mins: u32,
+
+    /// Minimum interval in hours between Nielsen VPN sync windows.
+    #[serde(default = "default_vpn_interval_hours")]
+    pub vpn_interval_hours: u64,
+
+    /// Duration in seconds to hold Nielsen VPN active during each periodic sync pulse.
+    #[serde(default = "default_vpn_active_window_secs")]
+    pub vpn_active_window_secs: u64,
+
+    /// Tailscale package kept active continuously outside Nielsen VPN sync windows.
+    /// Set to "" or "none" to disable Tailscale management.
+    #[serde(default = "default_tailscale_package")]
+    pub tailscale_package: String,
 }
 
 const fn default_true() -> bool {
@@ -70,6 +83,10 @@ const fn default_true() -> bool {
 
 fn default_auto() -> String {
     "auto".to_string()
+}
+
+fn default_tailscale_package() -> String {
+    "com.tailscale.ipn".to_string()
 }
 
 const fn default_adb_port() -> u16 {
@@ -92,6 +109,14 @@ const fn default_sync_jitter() -> u32 {
     30
 }
 
+const fn default_vpn_interval_hours() -> u64 {
+    12
+}
+
+const fn default_vpn_active_window_secs() -> u64 {
+    45
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -108,11 +133,24 @@ impl Default for Config {
             daily_sync: default_true(),
             sync_delay_secs: default_sync_delay(),
             sync_jitter_mins: default_sync_jitter(),
+            vpn_interval_hours: default_vpn_interval_hours(),
+            vpn_active_window_secs: default_vpn_active_window_secs(),
+            tailscale_package: default_tailscale_package(),
         }
     }
 }
 
 impl Config {
+    /// Returns the configured Tailscale package name when enabled and non-empty.
+    #[must_use]
+    pub fn tailscale_pkg(&self) -> Option<&str> {
+        let trimmed = self.tailscale_package.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+            None
+        } else {
+            Some(trimmed)
+        }
+    }
     /// Loads existing configuration from disk or creates default configuration file.
     ///
     /// # Errors

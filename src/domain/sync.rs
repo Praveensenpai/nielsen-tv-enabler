@@ -66,18 +66,19 @@ pub fn find_nielsen_job_id(
 #[must_use]
 pub fn parse_job_id_from_dump(dump: &str, package_name: &str) -> Option<u32> {
     for line in dump.lines() {
-        if line.contains(package_name) && line.contains("JOB #") {
-            // Format: JOB #u0a106/1101: ... or JOB #1000/123: ...
-            if let Some(slash_idx) = line.find('/') {
-                let after_slash = &line[slash_idx + 1..];
-                let num_str: String = after_slash
-                    .chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect();
-                if let Ok(id) = num_str.parse::<u32>() {
-                    return Some(id);
-                }
-            }
+        if !line.contains(package_name) || !line.contains("JOB #") {
+            continue;
+        }
+        let Some(slash_idx) = line.find('/') else {
+            continue;
+        };
+        let after_slash = &line[slash_idx + 1..];
+        let num_str: String = after_slash
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if let Ok(id) = num_str.parse::<u32>() {
+            return Some(id);
         }
     }
     None
