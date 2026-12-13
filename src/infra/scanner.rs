@@ -74,11 +74,12 @@ fn detect_via_ip_command() -> Option<(String, Ipv4Addr)> {
     select_best_ip_line(&stdout)
 }
 
-/// Selects the highest-priority local LAN IPv4 interface from `ip -4 -o addr` output.
+/// Selects the highest-priority physical LAN IPv4 interface from `ip -4 -o addr` output.
 fn select_best_ip_line(stdout: &str) -> Option<(String, Ipv4Addr)> {
     stdout
         .lines()
         .filter_map(parse_ip_line_ranked)
+        .filter(|(rank, _, _)| *rank < 2)
         .min_by_key(|(rank, _, _)| *rank)
         .map(|(_, base, ip)| (base, ip))
 }
@@ -138,6 +139,10 @@ fn detect_via_udp_probe() -> Option<(String, Ipv4Addr)> {
         return None;
     };
     let [a, b, c, _] = ipv4.octets();
+    let is_cgnat = a == 100 && (64..=127).contains(&b);
+    if ipv4.is_loopback() || ipv4.is_link_local() || is_cgnat {
+        return None;
+    }
     Some((format!("{a}.{b}.{c}"), ipv4))
 }
 
@@ -247,5 +252,11 @@ mod tests {
             picked,
             Some(("10.0.0".to_string(), Ipv4Addr::new(10, 0, 0, 42)))
         );
+    }
+
+    #[test]
+    fn test_select_best_ip_line_skips_when_only_tailscale_is_up() {
+        let output = "2: tailscale0    inet 100.65.191.86/32 scope global tailscale0";
+        assert_eq!(select_best_ip_line(output), None);
     }
 }

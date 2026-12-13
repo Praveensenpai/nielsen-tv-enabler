@@ -10,12 +10,17 @@ use anyhow::{Result, bail};
 use log::{info, warn};
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const SUBNET_SCAN_COOLDOWN: Duration = Duration::from_secs(300);
+const MAX_OFFLINE_BACKOFF_SECS: u64 = 120;
 
 /// Mutable runtime state tracked across daemon polling ticks.
 struct DaemonState {
     was_connected: bool,
     logged_offline: bool,
+    consecutive_offline: u32,
+    last_subnet_scan: Option<Instant>,
     cached_component: Option<String>,
     sync_tracker: DailySyncTracker,
     vpn_tracker: VpnCycleTracker,
@@ -26,6 +31,8 @@ impl DaemonState {
         Self {
             was_connected: false,
             logged_offline: false,
+            consecutive_offline: 0,
+            last_subnet_scan: None,
             cached_component: sanitize_component(&cfg.service_component),
             sync_tracker: DailySyncTracker::new(cfg.sync_delay_secs, cfg.sync_jitter_mins),
             vpn_tracker: VpnCycleTracker::new(cfg.vpn_interval_hours, cfg.vpn_active_window_secs),
@@ -68,7 +75,8 @@ fn process_daemon_tick(
     config_path: &Path,
     state: &mut DaemonState,
 ) -> u64 {
-    let ip = match resolve_tv_ip(adb, cfg, config_path) {
+    let ip = match resolve_tv_ip_throttled(adb, cfg, config_path, Some(&mut state.last_subnet_scan))
+    {
         Ok(ip) => ip,
         Err(e) => {
             if state.was_connected || !state.logged_offline {
@@ -76,14 +84,19 @@ fn process_daemon_tick(
                 state.was_connected = false;
                 state.logged_offline = true;
             }
-            return cfg.offline_retry_interval_secs;
+            let wait =
+                offline_backoff_secs(cfg.offline_retry_interval_secs, state.consecutive_offline);
+            state.consecutive_offline = state.consecutive_offline.saturating_add(1);
+            return wait;
         }
     };
 
     let target = format!("{ip}:{}", cfg.adb_port);
     if !check_target_ready(adb, &ip, cfg.adb_port, &target, &mut state.logged_offline) {
         state.was_connected = false;
-        return cfg.offline_retry_interval_secs;
+        let wait = offline_backoff_secs(cfg.offline_retry_interval_secs, state.consecutive_offline);
+        state.consecutive_offline = state.consecutive_offline.saturating_add(1);
+        return wait;
     }
 
     if !state.was_connected {
@@ -91,9 +104,21 @@ fn process_daemon_tick(
         state.was_connected = true;
         state.logged_offline = false;
     }
+    state.consecutive_offline = 0;
 
     handle_active_cycle(adb, &target, state, (cfg, config_path));
     cfg.check_interval_secs
+}
+
+fn offline_backoff_secs(base_secs: u64, consecutive_offline: u32) -> u64 {
+    let base = base_secs.max(5);
+    let shift = consecutive_offline.min(4);
+    base.saturating_mul(1_u64 << shift)
+        .min(MAX_OFFLINE_BACKOFF_SECS)
+}
+
+fn should_scan_now(last_scan: Option<Instant>, now: Instant, cooldown: Duration) -> bool {
+    last_scan.is_none_or(|prev| now.saturating_duration_since(prev) >= cooldown)
 }
 
 /// Discovers the TV IP address via attached devices, config, or network scan.
@@ -101,6 +126,15 @@ fn process_daemon_tick(
 /// # Errors
 /// Returns an error if the TV cannot be found on the network.
 pub fn resolve_tv_ip(adb: &AdbClient, cfg: &mut Config, config_path: &Path) -> Result<String> {
+    resolve_tv_ip_throttled(adb, cfg, config_path, None)
+}
+
+fn resolve_tv_ip_throttled(
+    adb: &AdbClient,
+    cfg: &mut Config,
+    config_path: &Path,
+    last_subnet_scan: Option<&mut Option<Instant>>,
+) -> Result<String> {
     if let Some(ip) = find_attached_device_ip(adb, cfg, config_path) {
         return Ok(ip);
     }
@@ -111,6 +145,14 @@ pub fn resolve_tv_ip(adb: &AdbClient, cfg: &mut Config, config_path: &Path) -> R
 
     if let Some(ip) = probe_last_known_ip(cfg) {
         return Ok(ip);
+    }
+
+    if let Some(slot) = last_subnet_scan {
+        let now = Instant::now();
+        if !should_scan_now(*slot, now, SUBNET_SCAN_COOLDOWN) {
+            bail!("TV offline; skipping /24 subnet scan during cooldown.");
+        }
+        *slot = Some(now);
     }
 
     let found = Scanner::scan_subnet_for_adb(
@@ -294,4 +336,31 @@ fn manage_vpn_cycle(
 
     let _ = vpn::ensure_tailscale_connected(adb, target, package, ts_pkg);
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{offline_backoff_secs, should_scan_now};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn test_offline_backoff_doubles_and_caps() {
+        assert_eq!(offline_backoff_secs(30, 0), 30);
+        assert_eq!(offline_backoff_secs(30, 1), 60);
+        assert_eq!(offline_backoff_secs(30, 2), 120);
+        assert_eq!(offline_backoff_secs(30, 5), 120);
+    }
+
+    #[test]
+    fn test_should_scan_now_enforces_cooldown() {
+        let t0 = Instant::now();
+        let cooldown = Duration::from_secs(300);
+        assert!(should_scan_now(None, t0, cooldown));
+        assert!(!should_scan_now(
+            Some(t0),
+            t0 + Duration::from_secs(60),
+            cooldown
+        ));
+        assert!(should_scan_now(Some(t0), t0 + cooldown, cooldown));
+    }
 }
