@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.15] - 2026-12-15
+
+Fixed static `tv_ip` discovery lockouts and added fast outward neighbor probing when the TV changes DHCP address.
+
+### 🌟 Key Highlights
+- **🔧 Unreachable Static IP Fallback**: `resolve_tv_ip_throttled` now probes configured `tv_ip` and `last_known_ip` reachability instead of short-circuiting blindly on a stale static IP, falling back to auto-discovery and saving the newly found IP.
+- **⚡ Outward Neighbor Probing**: `Scanner` now orders `/24` candidates outward from the previous octet (`38` -> `37, 39, 36, 40, ...`) using a shared `AtomicUsize` work queue and `AtomicBool` early stop, running a fast `±16` nearby pass (~250–500ms) before any cooldown-gated full `/24` sweep.
+- **🛡️ Strict ADB Port & Serial Filtering**: Attached ADB device checks now filter out emulator/loopback serials and verify the configured `adb_port` matches.
+- **✒️ Strict Codebase Quality**: Added `.github/workflows/ci.yml` (`fmt`, `clippy`, `test --all-targets`), zero warnings, and all 43 tests passing.
+
+### 📦 Multi-Architecture Binaries
+- **x86_64 Linux**: `nielsen-tv-enabler-x86_64-unknown-linux-gnu.tar.gz`
+- **aarch64 / ARM64 Linux**: `nielsen-tv-enabler-aarch64-unknown-linux-gnu.tar.gz`
+
+### ⚡ Quick 1-Click Install
+```bash
+curl -fsSL https://raw.githubusercontent.com/Praveensenpai/nielsen-tv-enabler/main/install.sh | bash
+```
+
+---
+
 ## [v0.1.13] - 2026-11-29
 
 Fixed TCL/Android 14 background restrictions, broken VPN/listener detection, subnet scanning over Tailscale, and added 12-hour Nielsen VPN pulsing with continuous Tailscale coexistence!
