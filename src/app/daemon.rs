@@ -1,18 +1,17 @@
 //! Continuous background daemon loop and TV network discovery.
 
+use super::resolve::resolve_tv_ip_throttled;
 use crate::config::Config;
 use crate::domain::sync::DailySyncTracker;
 use crate::domain::vpn::{self, VpnCycleTracker, VpnPulseOptions};
 use crate::domain::{prompt, service, sync};
 use crate::infra::adb::{AdbClient, DeviceStatus};
-use crate::infra::scanner::Scanner;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use log::{info, warn};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const SUBNET_SCAN_COOLDOWN: Duration = Duration::from_secs(300);
 const MAX_OFFLINE_BACKOFF_SECS: u64 = 120;
 
 /// Mutable runtime state tracked across daemon polling ticks.
@@ -117,90 +116,12 @@ fn offline_backoff_secs(base_secs: u64, consecutive_offline: u32) -> u64 {
         .min(MAX_OFFLINE_BACKOFF_SECS)
 }
 
-fn should_scan_now(last_scan: Option<Instant>, now: Instant, cooldown: Duration) -> bool {
-    last_scan.is_none_or(|prev| now.saturating_duration_since(prev) >= cooldown)
-}
-
 /// Discovers the TV IP address via attached devices, config, or network scan.
 ///
 /// # Errors
 /// Returns an error if the TV cannot be found on the network.
 pub fn resolve_tv_ip(adb: &AdbClient, cfg: &mut Config, config_path: &Path) -> Result<String> {
     resolve_tv_ip_throttled(adb, cfg, config_path, None)
-}
-
-fn resolve_tv_ip_throttled(
-    adb: &AdbClient,
-    cfg: &mut Config,
-    config_path: &Path,
-    last_subnet_scan: Option<&mut Option<Instant>>,
-) -> Result<String> {
-    if let Some(ip) = find_attached_device_ip(adb, cfg, config_path) {
-        return Ok(ip);
-    }
-
-    if !cfg.tv_ip.is_empty() && cfg.tv_ip != "auto" {
-        return Ok(cfg.tv_ip.clone());
-    }
-
-    if let Some(ip) = probe_last_known_ip(cfg) {
-        return Ok(ip);
-    }
-
-    if let Some(slot) = last_subnet_scan {
-        let now = Instant::now();
-        if !should_scan_now(*slot, now, SUBNET_SCAN_COOLDOWN) {
-            bail!("TV offline; skipping /24 subnet scan during cooldown.");
-        }
-        *slot = Some(now);
-    }
-
-    let found = Scanner::scan_subnet_for_adb(
-        cfg.adb_port,
-        cfg.subnet_cidr.as_deref(),
-        cfg.last_known_ip.as_deref(),
-    )?;
-    let Some(first) = found.first() else {
-        bail!("Could not locate Android TV on local network. TV may be off or sleeping.");
-    };
-
-    info!("Auto-detected Android TV at {first}");
-    cfg.last_known_ip = Some(first.clone());
-    let _ = cfg.save(config_path);
-    Ok(first.clone())
-}
-
-fn find_attached_device_ip(
-    adb: &AdbClient,
-    cfg: &mut Config,
-    config_path: &Path,
-) -> Option<String> {
-    let attached = adb.list_attached_devices().ok()?;
-    for dev in attached {
-        if dev.state != "device" {
-            continue;
-        }
-        let Some((ip_part, _)) = dev.serial.split_once(':') else {
-            continue;
-        };
-        if cfg.last_known_ip.as_deref() != Some(ip_part) {
-            cfg.last_known_ip = Some(ip_part.to_string());
-            let _ = cfg.save(config_path);
-        }
-        return Some(ip_part.to_string());
-    }
-    None
-}
-
-fn probe_last_known_ip(cfg: &Config) -> Option<String> {
-    let last_ip = cfg.last_known_ip.as_ref()?;
-    for _ in 0..2 {
-        if Scanner::probe_tcp_port(last_ip, cfg.adb_port, Duration::from_millis(1000)) {
-            return Some(last_ip.clone());
-        }
-        thread::sleep(Duration::from_millis(150));
-    }
-    None
 }
 
 /// Verifies whether the target device is ready or logs unauthorized.
@@ -340,8 +261,7 @@ fn manage_vpn_cycle(
 
 #[cfg(test)]
 mod tests {
-    use super::{offline_backoff_secs, should_scan_now};
-    use std::time::{Duration, Instant};
+    use super::offline_backoff_secs;
 
     #[test]
     fn test_offline_backoff_doubles_and_caps() {
@@ -349,18 +269,5 @@ mod tests {
         assert_eq!(offline_backoff_secs(30, 1), 60);
         assert_eq!(offline_backoff_secs(30, 2), 120);
         assert_eq!(offline_backoff_secs(30, 5), 120);
-    }
-
-    #[test]
-    fn test_should_scan_now_enforces_cooldown() {
-        let t0 = Instant::now();
-        let cooldown = Duration::from_secs(300);
-        assert!(should_scan_now(None, t0, cooldown));
-        assert!(!should_scan_now(
-            Some(t0),
-            t0 + Duration::from_secs(60),
-            cooldown
-        ));
-        assert!(should_scan_now(Some(t0), t0 + cooldown, cooldown));
     }
 }

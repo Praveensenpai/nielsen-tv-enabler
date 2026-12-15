@@ -1,6 +1,7 @@
 //! Top-level application orchestration and CLI command dispatch.
 
 pub mod daemon;
+mod resolve;
 
 pub use daemon::run_daemon;
 

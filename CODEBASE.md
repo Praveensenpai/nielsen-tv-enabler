@@ -15,16 +15,20 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/app/daemon.rs` (Role: general, Lines: 366)
+### `src/app/daemon.rs` (Role: general, Lines: 273)
 - **Responsibility**: Core general logic in src/app/daemon.rs
-- **Imports**: use crate :: config :: Config , use crate :: domain :: sync :: DailySyncTracker , use crate :: domain :: vpn :: { self , VpnCycleTracker , VpnPulseOptions } , use crate :: domain :: { prompt , service , sync } , use crate :: infra :: adb :: { AdbClient , DeviceStatus } , use crate :: infra :: scanner :: Scanner , use anyhow :: { Result , bail } , use log :: { info , warn } , use std :: path :: Path , use std :: thread , use std :: time :: { Duration , Instant } 
+- **Imports**: use super :: resolve :: resolve_tv_ip_throttled , use crate :: config :: Config , use crate :: domain :: sync :: DailySyncTracker , use crate :: domain :: vpn :: { self , VpnCycleTracker , VpnPulseOptions } , use crate :: domain :: { prompt , service , sync } , use crate :: infra :: adb :: { AdbClient , DeviceStatus } , use anyhow :: Result , use log :: { info , warn } , use std :: path :: Path , use std :: thread , use std :: time :: { Duration , Instant } 
 - **Public Functions & Signatures**:
   ```rust
   fn run_daemon (adb : & AdbClient , mut cfg : Config , config_path : & Path) -> Result < () >
   fn resolve_tv_ip (adb : & AdbClient , cfg : & mut Config , config_path : & Path) -> Result < String >
   ```
 
-### `src/app.rs` (Role: general, Lines: 289)
+### `src/app/resolve.rs` (Role: general, Lines: 199)
+- **Responsibility**: Core general logic in src/app/resolve.rs
+- **Imports**: use crate :: config :: Config , use crate :: infra :: adb :: AdbClient , use crate :: infra :: scanner :: Scanner , use anyhow :: { Result , bail } , use log :: info , use std :: path :: Path , use std :: time :: { Duration , Instant } 
+
+### `src/app.rs` (Role: general, Lines: 290)
 - **Responsibility**: Core general logic in src/app.rs
 - **Imports**: pub use daemon :: run_daemon , use crate :: cli :: Args , use crate :: config :: Config , use crate :: domain :: { prompt , service , sync , vpn } , use crate :: infra :: adb :: { AdbClient , DeviceStatus } , use crate :: infra :: scanner :: Scanner , use crate :: infra :: systemd :: SystemdManager , use anyhow :: { Result , bail } , use log :: info , use std :: path :: Path 
 - **Public Functions & Signatures**:
@@ -213,9 +217,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn list_attached_devices (& self) -> Result < Vec < DeviceInfo > >
   ```
 
-### `src/infra/scanner.rs` (Role: infra, Lines: 262)
+### `src/infra/scanner.rs` (Role: infra, Lines: 396)
 - **Responsibility**: Core infra logic in src/infra/scanner.rs
-- **Imports**: use anyhow :: Result , use log :: info , use std :: net :: { IpAddr , Ipv4Addr , SocketAddr , TcpStream } , use std :: process :: Command , use std :: sync :: mpsc , use std :: thread , use std :: time :: Duration 
+- **Imports**: use anyhow :: Result , use log :: info , use std :: net :: { IpAddr , Ipv4Addr , SocketAddr , TcpStream } , use std :: process :: Command , use std :: sync :: atomic :: { AtomicBool , AtomicUsize , Ordering } , use std :: sync :: mpsc , use std :: thread , use std :: time :: Duration 
 - **Types & Enums**:
   ```rust
   pub struct Scanner
@@ -224,7 +228,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   fn probe_tcp_port (ip : & str , port : u16 , timeout : Duration) -> bool
   fn detect_local_subnet_base () -> Option < (String , Ipv4Addr) >
+  fn scan_nearby_for_adb (port : u16 , subnet_override : Option < & str > , prev_ip : Option < & str > ,) -> Option < String >
+  fn scan_first_adb (port : u16 , subnet_override : Option < & str > , prev_ip : Option < & str > ,) -> Option < String >
   fn scan_subnet_for_adb (port : u16 , subnet_override : Option < & str > , quick_check_ip : Option < & str > ,) -> Result < Vec < String > >
+  fn ordered_host_octets (center : Option < u8 >) -> Vec < u8 >
   ```
 
 ### `src/infra/systemd.rs` (Role: infra, Lines: 161)
