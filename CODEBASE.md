@@ -37,11 +37,14 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve_target_device (adb : & AdbClient , cfg : & mut Config , config_path : & Path ,) -> Result < (String , String) >
   ```
 
-### `src/cli.rs` (Role: cli, Lines: 79)
+### `src/cli.rs` (Role: cli, Lines: 101)
 - **Responsibility**: Core cli logic in src/cli.rs
 - **Imports**: use clap :: Parser , use std :: path :: PathBuf 
 - **Types & Enums**:
   ```rust
+  pub struct RunFlags
+  pub struct ActionFlags
+  pub struct ServiceFlags
   pub struct Args
   ```
 
@@ -265,9 +268,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 3. **Persistence / I/O**: Domain logic calls infra for disk/terminal I/O.
 4. **Exit**: Graceful termination with standard exit codes.
 
-## 5. Verification Commands
+## 5. Build, Test & Lint Gates (Not Runtime Verification)
 ```bash
 cargo build --release --target x86_64-unknown-linux-gnu
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings && cargo fmt --check
+# Gates only; verify changed behavior by running the app/binary/UI.
 ```

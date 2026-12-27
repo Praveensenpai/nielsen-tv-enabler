@@ -20,13 +20,13 @@ use std::path::Path;
 /// # Errors
 /// Returns an error if any requested mode or service command fails.
 pub fn run(args: &Args) -> Result<()> {
-    if args.install_service {
+    if args.service_cmd.install_service {
         return SystemdManager::install();
     }
-    if args.uninstall_service {
+    if args.service_cmd.uninstall_service {
         return SystemdManager::uninstall();
     }
-    if args.status_service {
+    if args.service_cmd.status_service {
         return SystemdManager::status();
     }
 
@@ -34,22 +34,22 @@ pub fn run(args: &Args) -> Result<()> {
     apply_cli_overrides(args, &mut cfg);
     let adb = AdbClient::new(cfg.adb_path.as_deref())?;
 
-    if args.scan {
+    if args.run.scan {
         return run_scan_mode(&cfg);
     }
-    if args.detect {
+    if args.action.detect {
         return run_detect_mode(&adb, &mut cfg, &config_path);
     }
-    if args.dismiss_prompt {
+    if args.action.dismiss_prompt {
         return run_dismiss_mode(&adb, &mut cfg, &config_path);
     }
-    if args.vpn {
+    if args.action.vpn {
         return run_vpn_mode(&adb, &mut cfg, &config_path);
     }
     if args.sync {
         return run_sync_mode(&adb, &mut cfg, &config_path);
     }
-    if args.once {
+    if args.run.once {
         return run_once_mode(&adb, &mut cfg, &config_path);
     }
 

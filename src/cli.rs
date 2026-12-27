@@ -3,16 +3,9 @@
 use clap::Parser;
 use std::path::PathBuf;
 
-/// Command line arguments for nielsen-tv-enabler.
-// reason: CLI flags for clap parser represent distinct operational commands and modes.
-#[allow(clippy::struct_excessive_bools)]
-#[derive(Parser, Debug)]
-#[command(
-    name = "nielsen-tv-enabler",
-    version,
-    about = "Keeps Nielsen Accessibility Service enabled on Android TV via ADB"
-)]
-pub struct Args {
+/// Daemon and discovery mode flags.
+#[derive(clap::Args, Debug)]
+pub struct RunFlags {
     /// Run as a continuous background daemon (default if no other mode is selected)
     #[arg(long, short = 'd')]
     pub daemon: bool,
@@ -24,7 +17,11 @@ pub struct Args {
     /// Scan local network for Android TV / ADB devices and exit
     #[arg(long)]
     pub scan: bool,
+}
 
+/// Immediate device action flags.
+#[derive(clap::Args, Debug)]
+pub struct ActionFlags {
     /// Detect Nielsen accessibility service on target device and exit
     #[arg(long)]
     pub detect: bool,
@@ -36,11 +33,11 @@ pub struct Args {
     /// Grant VPN permission and approve any active VPN connection request dialog immediately
     #[arg(long, alias = "allow-vpn")]
     pub vpn: bool,
+}
 
-    /// Trigger background data sync via ADB immediately without opening the app UI
-    #[arg(long, alias = "sync-now")]
-    pub sync: bool,
-
+/// Systemd user service management flags.
+#[derive(clap::Args, Debug)]
+pub struct ServiceFlags {
     /// Install and enable systemd user service
     #[arg(long)]
     pub install_service: bool,
@@ -52,6 +49,31 @@ pub struct Args {
     /// Check status of systemd user service
     #[arg(long)]
     pub status_service: bool,
+}
+
+/// Command line arguments for nielsen-tv-enabler.
+#[derive(Parser, Debug)]
+#[command(
+    name = "nielsen-tv-enabler",
+    version,
+    about = "Keeps Nielsen Accessibility Service enabled on Android TV via ADB"
+)]
+pub struct Args {
+    /// Execution mode flags
+    #[command(flatten)]
+    pub run: RunFlags,
+
+    /// Immediate action flags
+    #[command(flatten)]
+    pub action: ActionFlags,
+
+    /// Service management flags
+    #[command(flatten)]
+    pub service_cmd: ServiceFlags,
+
+    /// Trigger background data sync via ADB immediately without opening the app UI
+    #[arg(long, alias = "sync-now")]
+    pub sync: bool,
 
     /// Target Android TV IP address (overrides config)
     #[arg(long, short = 'i')]
