@@ -282,6 +282,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "koushin"
+version = "0.1.0"
+source = "git+https://github.com/Praveensenpai/koushin.git?tag=v0.1.0#8f876b74454933b670737cb2b41bd66ae239322e"
+
+[[package]]
 name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -310,12 +315,13 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "nielsen-tv-enabler"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
  "dirs",
  "env_logger",
+ "koushin",
  "log",
  "regex",
  "serde",

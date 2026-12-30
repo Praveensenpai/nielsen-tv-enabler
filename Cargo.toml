@@ -1,6 +1,6 @@
 [package]
 name = "nielsen-tv-enabler"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Keeps Nielsen Accessibility Service enabled on Android TV via ADB and auto-dismisses survey prompts"
 authors = ["Praveen Senpai <pvnt20@gmail.com>"]
@@ -10,6 +10,7 @@ categories = ["command-line-utilities", "os::linux-apis"]
 
 
 [dependencies]
+koushin = { git = "https://github.com/Praveensenpai/koushin.git", tag = "v0.1.0" }
 clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.8"

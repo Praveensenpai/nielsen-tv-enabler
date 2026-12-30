@@ -258,7 +258,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 ### `src/lib.rs` (Role: general, Lines: 7)
 - **Responsibility**: Core general logic in src/lib.rs
 
-### `src/main.rs` (Role: general, Lines: 19)
+### `src/main.rs` (Role: general, Lines: 38)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use clap :: Parser , use nielsen_tv_enabler :: app , use nielsen_tv_enabler :: cli :: Args 
 

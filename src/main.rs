@@ -4,20 +4,28 @@ use clap::Parser;
 use nielsen_tv_enabler::app;
 use nielsen_tv_enabler::cli::Args;
 
-mod self_update;
+const UPDATE: koushin::UpdateConfig = koushin::UpdateConfig::new(
+    "Praveensenpai/nielsen-tv-enabler",
+    "nielsen-tv-enabler",
+    env!("CARGO_PKG_VERSION"),
+    "NIELSEN_NO_UPDATE_CHECK",
+)
+.with_preferred_asset(koushin::PreferredAsset::linux_x86_64(
+    "nielsen-tv-enabler-x86_64-unknown-linux-gnu.tar.gz",
+));
 
 fn main() -> anyhow::Result<()> {
     let raw_args: Vec<String> = std::env::args().collect();
     if raw_args.get(1).is_some_and(|a| a == "update") {
         let yes = raw_args.iter().skip(2).any(|a| a == "-y" || a == "--yes");
-        self_update::run_update_cli(yes).map_err(|e| anyhow::anyhow!(e))?;
+        koushin::run_update_cli(&UPDATE, yes).map_err(|e| anyhow::anyhow!(e))?;
         return Ok(());
     }
-    let update_rx = self_update::spawn_background_check();
+    let update_rx = koushin::spawn_background_check(&UPDATE);
     let args = Args::parse();
     init_logger(args.verbose);
     let res = app::run(&args);
-    self_update::report_if_ready(update_rx);
+    koushin::report_if_ready(&UPDATE, update_rx);
     res
 }
 
