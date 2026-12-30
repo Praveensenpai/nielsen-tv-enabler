@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📺 Nielsen TV Accessibility Keeper
+# Nielsen TV Accessibility Keeper
 
 **A robust, lightweight Rust daemon that keeps Nielsen's Accessibility Service active on Android TV via ADB and autonomously dismisses periodic survey prompts.**
 
@@ -9,39 +9,39 @@
 [![Platform](https://img.shields.io/badge/Platform-Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/Praveensenpai/nielsen-tv-enabler)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 
-[⚡ Quick Install](#-quick-1-click-install) • [✨ Features](#-key-features) • [🔄 Architecture](#-architecture--workflow) • [💻 CLI Usage](#-cli-usage) • [⚙️ Configuration](#%EF%B8%8F-configuration)
+[Quick Install](#-quick-1-click-install) • [Features](#-key-features) • [Architecture](#-architecture--workflow) • [CLI Usage](#-cli-usage) • [Configuration](#%EF%B8%8F-configuration)
 
 </div>
 
 ---
 
-## 📖 Overview
+## Overview
 
 On many Android TVs, accessibility services (like Nielsen's `com.nlsn.confluencetv` logging service) get silently disabled after system updates, sleep cycles, or reboots. Additionally, Nielsen displays an intrusive modal asking **"Who is watching?"** that blocks TV viewing until answered.
 
 **`nielsen-tv-enabler`** solves both problems autonomously in the background:
-- 🛡️ **Guarantees Continuous Operation**: Verifies accessibility settings and re-enables Nielsen within seconds if it drops.
-- 🎯 **Automated Prompt Dismissal**: Inspects screen dumps, randomly selects a registered household member, clicks OK, and restores playback.
-- 🔌 **Zero Network Configuration**: Automatically discovers your Android TV across your `/24` local subnet using concurrent TCP port probing.
+- **Guarantees Continuous Operation**: Verifies accessibility settings and re-enables Nielsen within seconds if it drops.
+- **Automated Prompt Dismissal**: Inspects screen dumps, randomly selects a registered household member, clicks OK, and restores playback.
+- **Zero Network Configuration**: Automatically discovers your Android TV across your `/24` local subnet using concurrent TCP port probing.
 
 ---
 
-## ✨ Key Features
+## Key Features
 
 | Feature | Description |
 |---|---|
-| **🤖 Survey Auto-Dismissal** | Scans for *"Who is watching?"* dialogs, calculates checkbox coordinates, picks a member, pauses with humanized reaction delay (500ms–1,200ms), clicks OK, and dismisses the overlay. |
-| **🛡️ VPN & Tailscale Coexistence** | Grants TCL/Android TV background app-ops (`AUTO_START`, `ASSOC_START`, `GET_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`), binds Notification Listener (`Clsdk`), pulses Nielsen VPN only once every 12 hours, and keeps Tailscale connected continuously in between. |
-| **🔄 Organic Daily Sync** | Triggers Nielsen background data upload once per day (10s post-enable delay) with organic ±30 min timing variance. |
-| **🔍 Subnet Auto-Scanning** | Scans all 254 hosts on your local subnet in parallel over port `5555` to automatically find your TV's IP. |
-| **⚡ Fast IP Caching** | Caches the last verified working IP for instant reconnects without redundant subnet sweeps. |
-| **💤 Graceful Backoff** | Backs off cleanly when the TV is asleep or turned off without spamming system logs. |
-| **🔒 Safe & Non-Destructive** | Preserves all other active accessibility services (e.g. TalkBack, button remappers) by appending rather than replacing. |
-| **🚀 Systemd Integration** | Native user systemd unit management with one-command install, status, and removal. |
+| **Survey Auto-Dismissal**| Scans for *"Who is watching?"* dialogs, calculates checkbox coordinates, picks a member, pauses with humanized reaction delay (500ms–1,200ms), clicks OK, and dismisses the overlay. |
+| **VPN & Tailscale Coexistence**| Grants TCL/Android TV background app-ops (`AUTO_START`, `ASSOC_START`, `GET_USAGE_STATS`, `SYSTEM_ALERT_WINDOW`), binds Notification Listener (`Clsdk`), pulses Nielsen VPN only once every 12 hours, and keeps Tailscale connected continuously in between. |
+| **Organic Daily Sync**| Triggers Nielsen background data upload once per day (10s post-enable delay) with organic ±30 min timing variance. |
+| **Subnet Auto-Scanning**| Scans all 254 hosts on your local subnet in parallel over port `5555` to automatically find your TV's IP. |
+| **Fast IP Caching**| Caches the last verified working IP for instant reconnects without redundant subnet sweeps. |
+| **Graceful Backoff**| Backs off cleanly when the TV is asleep or turned off without spamming system logs. |
+| **Safe & Non-Destructive**| Preserves all other active accessibility services (e.g. TalkBack, button remappers) by appending rather than replacing. |
+| **Systemd Integration**| Native user systemd unit management with one-command install, status, and removal. |
 
 ---
 
-## 🔄 Architecture & Workflow
+## Architecture & Workflow
 
 ```mermaid
 flowchart TD
@@ -63,7 +63,7 @@ flowchart TD
 
 ---
 
-## ⚡ Quick 1-Click Install
+## Quick 1-Click Install
 
 Run this single command on your Linux system to download, install the binary, and start the systemd user service:
 
@@ -76,7 +76,7 @@ curl -fsSL https://raw.githubusercontent.com/Praveensenpai/nielsen-tv-enabler/ma
 
 ---
 
-## 🛠️ Build from Source
+## Build from Source
 
 ```bash
 # Clone the repository
@@ -92,7 +92,7 @@ nielsen-tv-enabler --install-service
 
 ---
 
-## 💻 CLI Usage
+## CLI Usage
 
 ### Daemon & Background Service (Recommended)
 
@@ -132,7 +132,7 @@ nielsen-tv-enabler --daemon -v
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 Settings are stored at `~/.config/nielsen-tv-enabler/config.toml` and generated automatically on first run:
 
@@ -193,6 +193,6 @@ Any setting can be overridden on the command line:
 
 ---
 
-## 📜 License
+## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT License](LICENSE-MIT) at your option.
