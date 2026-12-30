@@ -7,7 +7,7 @@ authors = ["Praveen Senpai <pvnt20@gmail.com>"]
 repository = "https://github.com/Praveensenpai/nielsen-tv-enabler"
 keywords = ["android-tv", "adb", "accessibility", "nielsen", "daemon"]
 categories = ["command-line-utilities", "os::linux-apis"]
-
+license = "MIT"
 
 [dependencies]
 koushin = { git = "https://github.com/Praveensenpai/koushin.git", tag = "v0.1.0" }
@@ -33,10 +33,14 @@ too_many_arguments = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 
-[profile.release]
-opt-level = "z"
-lto = "thin"
-codegen-units = 4
-panic = "abort"
-strip = "debuginfo"
+[profile.dev]
+debug = "line-tables-only"
 
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+opt-level = "s"
+panic = "abort"
